@@ -1,0 +1,11 @@
+# NEVER commit secrets or runtime state — these live only on the router / your backup
+id_ed25519
+id_ed25519.pub
+*.sqlite3
+*.sqlite3-*
+*.log
+*.pid
+*.bak
+.update/
+VERSION
+rd.zip

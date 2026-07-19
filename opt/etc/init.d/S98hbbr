@@ -1,0 +1,14 @@
+#!/bin/sh
+DIR=/opt/rustdesk
+PIDF=$DIR/hbbr.pid
+case "$1" in
+  start)
+    [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbr already running"; exit 0; }
+    cd "$DIR" || exit 1
+    nohup "$DIR/hbbr" >"$DIR/hbbr.log" 2>&1 &
+    echo $! > "$PIDF"; echo "hbbr started (pid $(cat $PIDF))" ;;
+  stop)
+    [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbr stopped" ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

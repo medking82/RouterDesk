@@ -1,0 +1,6 @@
+#!/bin/sh
+# RustDesk server ports (server runs ON the router -> open INPUT, not port-forward)
+for P in 21115 21116 21117; do
+  iptables -I INPUT -p tcp --dport $P -j ACCEPT
+done
+iptables -I INPUT -p udp --dport 21116 -j ACCEPT

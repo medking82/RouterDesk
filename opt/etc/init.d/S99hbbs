@@ -1,0 +1,17 @@
+#!/bin/sh
+DIR=/opt/rustdesk
+PIDF=$DIR/hbbs.pid
+# -r  : relay server advertised to clients (this box via DDNS)
+# -k _: only clients presenting THIS server's key may register (anti open-relay)
+ARGS="-r home.hankee.com:21117 -k _"
+case "$1" in
+  start)
+    [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbs already running"; exit 0; }
+    cd "$DIR" || exit 1
+    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 &
+    echo $! > "$PIDF"; echo "hbbs started (pid $(cat $PIDF))" ;;
+  stop)
+    [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbs stopped" ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Safety net: ensure Entware init.d services are up (idempotent; our S* scripts self-guard)
+[ -x /opt/etc/init.d/rc.unslung ] && /opt/etc/init.d/rc.unslung start
+# Daily RustDesk server auto-update at 05:00
+cru a RustDeskUpdate "0 5 * * * /opt/rustdesk/update.sh"
