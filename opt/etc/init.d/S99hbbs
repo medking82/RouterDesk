@@ -32,7 +32,9 @@ case "$1" in
     else
       unset ALWAYS_USE_RELAY
     fi
-    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 &
+    # 9>&- : never let the daemon inherit the control script's flock fd,
+    # or the lock stays held for the daemon's whole lifetime
+    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 9>&- &
     echo $! > "$PIDF"; echo "hbbs started (pid $(cat $PIDF))" ;;
   stop)
     [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbs stopped" ;;

@@ -26,6 +26,11 @@ WEBUI_DIR=/jffs/addons/rustdesk
 CUSTOM_SETTINGS=/jffs/addons/custom_settings.txt
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
+
 PURGE=N
 case "${1:-}" in
   --purge) PURGE=Y ;;
@@ -36,10 +41,10 @@ esac
 echo "Stopping RustDesk services..."
 [ -x "$INITD/S99hbbs" ] && "$INITD/S99hbbs" stop
 [ -x "$INITD/S98hbbr" ] && "$INITD/S98hbbr" stop
-command -v killall >/dev/null 2>&1 && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
+have killall && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
 
 echo "Removing update + watchdog cron jobs..."
-if command -v cru >/dev/null 2>&1; then
+if have cru; then
   cru d RustDeskUpdate 2>/dev/null
   cru d RustDeskWatchdog 2>/dev/null
 fi
@@ -81,7 +86,7 @@ done
 while iptables -C INPUT -p udp --dport 21116 -j ACCEPT 2>/dev/null; do
   iptables -D INPUT -p udp --dport 21116 -j ACCEPT
 done
-if command -v ip6tables >/dev/null 2>&1; then
+if have ip6tables; then
   for P in 21115 21116 21117; do
     while ip6tables -C INPUT -p tcp --dport "$P" -j ACCEPT 2>/dev/null; do
       ip6tables -D INPUT -p tcp --dport "$P" -j ACCEPT

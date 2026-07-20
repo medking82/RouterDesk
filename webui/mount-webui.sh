@@ -32,7 +32,7 @@ PAGE_SRC="$ADDON_DIR/rustdesk.asp"        # page source, copied to a userN.asp s
 CTRL="/opt/bin/rustdesk"                  # the ONLY backend interface
 RD_DIR="/opt/rustdesk"                    # server install dir (conf/logs/keys)
 RD_CONF="$RD_DIR/rustdesk.conf"           # RELAY_HOST/ENFORCE_KEY/ENABLE_IPV6/ALWAYS_USE_RELAY
-WEB_ROOT="$(readlink -f /www/user)"       # tmpfs www dir (userN.asp slots live here)
+WEB_ROOT="$(readlink -f /www/user 2>/dev/null || echo /www/user)"  # tmpfs www dir (userN.asp slots live here; fallback if trimmed busybox lacks readlink)
 WEB_DIR="$WEB_ROOT/rustdesk"              # data files, served at /ext/rustdesk/
 MENU_TREE="/tmp/menuTree.js"              # editable copy, bind-mounted over stock
 MENU_TREE_ORIG="/www/require/modules/menuTree.js"
@@ -46,6 +46,12 @@ EVENT_PREFIX="rustdesk_"                  # webUI fires service "start_rustdesk_
 WARN_MSG=""
 
 [ -f /usr/sbin/helper.sh ] && . /usr/sbin/helper.sh
+
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort
+# ('type' also sees shell functions such as helper.sh's am_get_webui_page).
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
 
 Log()
 {
@@ -290,7 +296,7 @@ Unmount_WebUI()
 	fi
 
 	# also clear any md5-matching copy not referenced by the menu
-	if [ -f "$PAGE_SRC" ] && command -v am_get_webui_page >/dev/null 2>&1; then
+	if [ -f "$PAGE_SRC" ] && have am_get_webui_page; then
 		am_get_webui_page "$PAGE_SRC" 2>/dev/null
 		if [ -n "$am_webui_page" ] && [ "$am_webui_page" != "none" ] && \
 		   [ -f "$WEB_ROOT/$am_webui_page" ] && \

@@ -37,6 +37,11 @@ LOCKF=/tmp/rustdesk-ctl.lock
 TTYDEV=/dev/tty
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
+
 usage() {
   cat <<'EOF'
 Usage: rustdesk <command>
@@ -175,7 +180,9 @@ cmd_stop() {
 cmd_restart() { cmd_stop; sleep 1; cmd_start; }
 
 wd_log() { # append one timestamped line; rotate at 64 KB
-  SZ=$(wc -c < "$WDLOG" 2>/dev/null) || SZ=0
+  # -f guard first: a redirect from a missing file prints the shell's own
+  # "can't open" noise BEFORE 2>/dev/null can engage (ash redirect semantics)
+  SZ=0; [ -f "$WDLOG" ] && SZ=$(wc -c < "$WDLOG" 2>/dev/null) || SZ=0
   case "$SZ" in ''|*[!0-9]*) SZ=0 ;; esac
   [ "$SZ" -gt 65536 ] && mv -f "$WDLOG" "$WDLOG.old" 2>/dev/null
   echo "$(date '+%F %T') $*" >> "$WDLOG"
@@ -352,7 +359,7 @@ cmd_set_ipv6() {
   # The firewall-start marker block re-reads ENABLE_IPV6 from rustdesk.conf at
   # every firewall restart, so conf + live-rule sync here is complete - no
   # firewall-start rewrite needed. Rule logic mirrors that block exactly.
-  if ! command -v ip6tables >/dev/null 2>&1; then
+  if ! have ip6tables; then
     echo "ipv6 rules -> $NEW (conf only - ip6tables not available on this router)"
     return 0
   fi
@@ -464,14 +471,22 @@ menu() {
 # --- serialize mutating commands (SSH TUI + webUI glue + cron watchdog/update
 # can race). flock is expected on busybox/Entware; degrade gracefully without
 # it. Read-only commands (status/status-web/logs) never take the lock.
+# Firmware busybox flock (v1.25.1) supports only [-sxun] and has no timeout
+# option, so the bounded wait is up to 30 x (flock -n + sleep 1) - portable
+# across busybox and util-linux flock.
 case "${1:-}" in
   start|stop|restart|update|regen-key|watchdog|set-relay|set-key-enforce|set-relay-always|set-ipv6|toggle-key|toggle-relay-always)
-    if command -v flock >/dev/null 2>&1 && ( : >> "$LOCKF" ) 2>/dev/null; then
+    if have flock && ( : >> "$LOCKF" ) 2>/dev/null; then
       exec 9>> "$LOCKF"
-      if ! flock -x -w 30 9; then
-        echo "ERROR: another rustdesk operation holds $LOCKF (waited 30 s) - try again" >&2
-        exit 1
-      fi
+      rd_tries=0
+      while ! flock -x -n 9; do
+        rd_tries=$((rd_tries+1))
+        if [ "$rd_tries" -ge 30 ]; then
+          echo "ERROR: another rustdesk operation holds $LOCKF (waited 30 s) - try again" >&2
+          exit 1
+        fi
+        sleep 1
+      done
     fi ;;
 esac
 

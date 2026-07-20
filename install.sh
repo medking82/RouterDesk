@@ -37,7 +37,16 @@ warn() { printf 'WARN: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 hr()   { say "----------------------------------------------------------------"; }
 
-have_tty() { [ -r "$TTY" ] && [ -w "$TTY" ]; }
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
+
+# -r/-w only test permission bits; a session with no controlling terminal
+# (plain ssh) still fails to OPEN /dev/tty (ENXIO) - probe with a real open.
+# Subshells are load-bearing: ':' is a POSIX special builtin, so a redirection
+# error on it is FATAL in ash unless confined to a subshell.
+have_tty() { ( : < "$TTY" ) 2>/dev/null && ( : > "$TTY" ) 2>/dev/null; }
 
 ask() { # $1=prompt $2=default -> sets REPLY
   REPLY=
@@ -66,13 +75,19 @@ valid_host() { case "$1" in ''|*[!A-Za-z0-9.-]*) return 1 ;; *) return 0 ;; esac
 get_conf() { sed -n "s/^$1=//p" "$DIR/rustdesk.conf" 2>/dev/null | tail -n 1; }
 
 preflight() {
-  [ "$(id -u)" = "0" ] || die "run this as the router admin user (uid 0) over SSH"
-  command -v nvram >/dev/null 2>&1 || die "nvram not found - this installer targets ASUSWRT-Merlin routers"
-  command -v iptables >/dev/null 2>&1 || die "iptables not found"
-  command -v cru >/dev/null 2>&1 || die "cru (cron helper) not found - is this really ASUSWRT-Merlin?"
+  uid=$(id -u 2>/dev/null) || uid=""
+  if [ -n "$uid" ]; then
+    [ "$uid" = "0" ] || die "run this as the router admin user (uid 0) over SSH"
+  else
+    # trimmed firmware busybox may lack the id applet: root-only-writable paths as fallback
+    [ -w /jffs ] || [ -w /tmp/home/root ] || die "run this as the router admin user (uid 0) over SSH"
+  fi
+  have nvram || die "nvram not found - this installer targets ASUSWRT-Merlin routers"
+  have iptables || die "iptables not found"
+  have cru || die "cru (cron helper) not found - is this really ASUSWRT-Merlin?"
   [ "$(nvram get jffs2_scripts 2>/dev/null)" = "1" ] || die "JFFS custom scripts are DISABLED. Web UI: Administration > System > 'Enable JFFS custom scripts and configs' = Yes, reboot, then re-run."
   mkdir -p /jffs/scripts 2>/dev/null || die "cannot create /jffs/scripts"
-  command -v opkg >/dev/null 2>&1 || die "Entware not found (opkg missing). Install it first: run 'amtm', choose the Entware installer (needs a USB drive with a Linux filesystem), then re-run this script."
+  have opkg || die "Entware not found (opkg missing). Install it first: run 'amtm', choose the Entware installer (needs a USB drive with a Linux filesystem), then re-run this script."
   if [ -f "$DIR/hbbs" ] || [ -f "$DIR/rustdesk.conf" ]; then
     say "Existing installation detected - refreshing binaries + scripts."
     say "Your server key, peer database and settings will be PRESERVED."
@@ -115,8 +130,8 @@ install_deps() {
   say "Installing dependencies via opkg (curl unzip ca-bundle ca-certificates)..."
   opkg update >/dev/null 2>&1 || warn "opkg update failed - continuing with cached package lists"
   opkg install curl unzip ca-bundle ca-certificates >/dev/null 2>&1
-  command -v curl  >/dev/null 2>&1 || die "curl is required but could not be installed"
-  command -v unzip >/dev/null 2>&1 || die "unzip is required but could not be installed"
+  have curl  || die "curl is required but could not be installed"
+  have unzip || die "unzip is required but could not be installed"
 }
 
 resolve_latest() {
@@ -148,8 +163,8 @@ runtest_binaries() {
     return 0
   fi
   warn "hbbs did not run natively - attempting the patchelf interpreter fix..."
-  command -v patchelf >/dev/null 2>&1 || opkg install patchelf >/dev/null 2>&1
-  command -v patchelf >/dev/null 2>&1 || die "binaries do not run here and patchelf is unavailable - unsupported router/libc"
+  have patchelf || opkg install patchelf >/dev/null 2>&1
+  have patchelf || die "binaries do not run here and patchelf is unavailable - unsupported router/libc"
   LOADER=$(ls /opt/lib/ld-linux* 2>/dev/null | head -n 1)
   [ -n "$LOADER" ] && [ -f "$LOADER" ] || die "binaries do not run and no Entware loader (/opt/lib/ld-linux*) exists - unsupported router/libc"
   patchelf --set-interpreter "$LOADER" --set-rpath /opt/lib \
@@ -227,7 +242,7 @@ gather_settings() {
 stop_services() {
   [ -x "$INITD/S99hbbs" ] && "$INITD/S99hbbs" stop >/dev/null 2>&1
   [ -x "$INITD/S98hbbr" ] && "$INITD/S98hbbr" stop >/dev/null 2>&1
-  command -v killall >/dev/null 2>&1 && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
+  have killall && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
   return 0
 }
 
@@ -317,13 +332,15 @@ write_fw_block() {
 # port-forward). Idempotent (-C check before -I insert). IPv6 rules follow
 # ENABLE_IPV6 in /opt/rustdesk/rustdesk.conf. Subshell = no var leakage.
 (
+  # tool probe: firmware ash may lack the 'command' builtin (Merlin 3006)
+  have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
   ENABLE_IPV6=N
   [ -f /opt/rustdesk/rustdesk.conf ] && . /opt/rustdesk/rustdesk.conf
   for RD_P in 21115 21116 21117; do
     iptables -C INPUT -p tcp --dport "$RD_P" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$RD_P" -j ACCEPT
   done
   iptables -C INPUT -p udp --dport 21116 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 21116 -j ACCEPT
-  if [ "$ENABLE_IPV6" = "Y" ] && command -v ip6tables >/dev/null 2>&1; then
+  if [ "$ENABLE_IPV6" = "Y" ] && have ip6tables; then
     for RD_P in 21115 21116 21117; do
       ip6tables -C INPUT -p tcp --dport "$RD_P" -j ACCEPT 2>/dev/null || ip6tables -I INPUT -p tcp --dport "$RD_P" -j ACCEPT
     done
@@ -387,7 +404,7 @@ apply_fw_now() {
     iptables -C INPUT -p tcp --dport "$P" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$P" -j ACCEPT
   done
   iptables -C INPUT -p udp --dport 21116 -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport 21116 -j ACCEPT
-  if command -v ip6tables >/dev/null 2>&1; then
+  if have ip6tables; then
     if [ "$ENABLE_IPV6" = "Y" ]; then
       for P in 21115 21116 21117; do
         ip6tables -C INPUT -p tcp --dport "$P" -j ACCEPT 2>/dev/null || ip6tables -I INPUT -p tcp --dport "$P" -j ACCEPT
@@ -550,7 +567,9 @@ case "$1" in
   start)
     [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbr already running"; exit 0; }
     cd "$DIR" || exit 1
-    nohup "$DIR/hbbr" $ARGS >"$DIR/hbbr.log" 2>&1 &
+    # 9>&- : never let the daemon inherit the control script's flock fd,
+    # or the lock stays held for the daemon's whole lifetime
+    nohup "$DIR/hbbr" $ARGS >"$DIR/hbbr.log" 2>&1 9>&- &
     echo $! > "$PIDF"; echo "hbbr started (pid $(cat $PIDF))" ;;
   stop)
     [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbr stopped" ;;
@@ -596,7 +615,9 @@ case "$1" in
     else
       unset ALWAYS_USE_RELAY
     fi
-    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 &
+    # 9>&- : never let the daemon inherit the control script's flock fd,
+    # or the lock stays held for the daemon's whole lifetime
+    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 9>&- &
     echo $! > "$PIDF"; echo "hbbs started (pid $(cat $PIDF))" ;;
   stop)
     [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbs stopped" ;;
@@ -622,6 +643,10 @@ LOADER=$(ls /opt/lib/ld-linux* 2>/dev/null | head -n 1)
 TMP=$DIR/.update
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
 
 CUR=$(cat "$DIR/VERSION" 2>/dev/null || echo none)
 URL=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
@@ -641,7 +666,7 @@ unzip -oj "$TMP/rd.zip" -d "$TMP" >/dev/null 2>&1 || { log "ERR: unzip"; exit 1;
 chmod +x "$TMP/hbbs" "$TMP/hbbr" "$TMP/rustdesk-utils" 2>/dev/null
 
 if ! "$TMP/hbbs" --help >/dev/null 2>&1; then
-  [ -f "$LOADER" ] && command -v patchelf >/dev/null 2>&1 && \
+  [ -f "$LOADER" ] && have patchelf && \
     patchelf --set-interpreter "$LOADER" --set-rpath /opt/lib \
       "$TMP/hbbs" "$TMP/hbbr" "$TMP/rustdesk-utils" 2>/dev/null
   "$TMP/hbbs" --help >/dev/null 2>&1 || { log "ERR: new hbbs won't run"; exit 1; }
@@ -712,6 +737,11 @@ FAILSF=/tmp/rustdesk-watchdog.fails
 LOCKF=/tmp/rustdesk-ctl.lock
 TTYDEV=/dev/tty
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
+
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
 
 usage() {
   cat <<'EOF'
@@ -851,7 +881,9 @@ cmd_stop() {
 cmd_restart() { cmd_stop; sleep 1; cmd_start; }
 
 wd_log() { # append one timestamped line; rotate at 64 KB
-  SZ=$(wc -c < "$WDLOG" 2>/dev/null) || SZ=0
+  # -f guard first: a redirect from a missing file prints the shell's own
+  # "can't open" noise BEFORE 2>/dev/null can engage (ash redirect semantics)
+  SZ=0; [ -f "$WDLOG" ] && SZ=$(wc -c < "$WDLOG" 2>/dev/null) || SZ=0
   case "$SZ" in ''|*[!0-9]*) SZ=0 ;; esac
   [ "$SZ" -gt 65536 ] && mv -f "$WDLOG" "$WDLOG.old" 2>/dev/null
   echo "$(date '+%F %T') $*" >> "$WDLOG"
@@ -1028,7 +1060,7 @@ cmd_set_ipv6() {
   # The firewall-start marker block re-reads ENABLE_IPV6 from rustdesk.conf at
   # every firewall restart, so conf + live-rule sync here is complete - no
   # firewall-start rewrite needed. Rule logic mirrors that block exactly.
-  if ! command -v ip6tables >/dev/null 2>&1; then
+  if ! have ip6tables; then
     echo "ipv6 rules -> $NEW (conf only - ip6tables not available on this router)"
     return 0
   fi
@@ -1140,14 +1172,22 @@ menu() {
 # --- serialize mutating commands (SSH TUI + webUI glue + cron watchdog/update
 # can race). flock is expected on busybox/Entware; degrade gracefully without
 # it. Read-only commands (status/status-web/logs) never take the lock.
+# Firmware busybox flock (v1.25.1) supports only [-sxun] and has no timeout
+# option, so the bounded wait is up to 30 x (flock -n + sleep 1) - portable
+# across busybox and util-linux flock.
 case "${1:-}" in
   start|stop|restart|update|regen-key|watchdog|set-relay|set-key-enforce|set-relay-always|set-ipv6|toggle-key|toggle-relay-always)
-    if command -v flock >/dev/null 2>&1 && ( : >> "$LOCKF" ) 2>/dev/null; then
+    if have flock && ( : >> "$LOCKF" ) 2>/dev/null; then
       exec 9>> "$LOCKF"
-      if ! flock -x -w 30 9; then
-        echo "ERROR: another rustdesk operation holds $LOCKF (waited 30 s) - try again" >&2
-        exit 1
-      fi
+      rd_tries=0
+      while ! flock -x -n 9; do
+        rd_tries=$((rd_tries+1))
+        if [ "$rd_tries" -ge 30 ]; then
+          echo "ERROR: another rustdesk operation holds $LOCKF (waited 30 s) - try again" >&2
+          exit 1
+        fi
+        sleep 1
+      done
     fi ;;
 esac
 
@@ -1205,6 +1245,11 @@ WEBUI_DIR=/jffs/addons/rustdesk
 CUSTOM_SETTINGS=/jffs/addons/custom_settings.txt
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
+
 PURGE=N
 case "${1:-}" in
   --purge) PURGE=Y ;;
@@ -1215,10 +1260,10 @@ esac
 echo "Stopping RustDesk services..."
 [ -x "$INITD/S99hbbs" ] && "$INITD/S99hbbs" stop
 [ -x "$INITD/S98hbbr" ] && "$INITD/S98hbbr" stop
-command -v killall >/dev/null 2>&1 && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
+have killall && { killall hbbs 2>/dev/null; killall hbbr 2>/dev/null; }
 
 echo "Removing update + watchdog cron jobs..."
-if command -v cru >/dev/null 2>&1; then
+if have cru; then
   cru d RustDeskUpdate 2>/dev/null
   cru d RustDeskWatchdog 2>/dev/null
 fi
@@ -1260,7 +1305,7 @@ done
 while iptables -C INPUT -p udp --dport 21116 -j ACCEPT 2>/dev/null; do
   iptables -D INPUT -p udp --dport 21116 -j ACCEPT
 done
-if command -v ip6tables >/dev/null 2>&1; then
+if have ip6tables; then
   for P in 21115 21116 21117; do
     while ip6tables -C INPUT -p tcp --dport "$P" -j ACCEPT 2>/dev/null; do
       ip6tables -D INPUT -p tcp --dport "$P" -j ACCEPT
@@ -1340,7 +1385,7 @@ PAGE_SRC="$ADDON_DIR/rustdesk.asp"        # page source, copied to a userN.asp s
 CTRL="/opt/bin/rustdesk"                  # the ONLY backend interface
 RD_DIR="/opt/rustdesk"                    # server install dir (conf/logs/keys)
 RD_CONF="$RD_DIR/rustdesk.conf"           # RELAY_HOST/ENFORCE_KEY/ENABLE_IPV6/ALWAYS_USE_RELAY
-WEB_ROOT="$(readlink -f /www/user)"       # tmpfs www dir (userN.asp slots live here)
+WEB_ROOT="$(readlink -f /www/user 2>/dev/null || echo /www/user)"  # tmpfs www dir (userN.asp slots live here; fallback if trimmed busybox lacks readlink)
 WEB_DIR="$WEB_ROOT/rustdesk"              # data files, served at /ext/rustdesk/
 MENU_TREE="/tmp/menuTree.js"              # editable copy, bind-mounted over stock
 MENU_TREE_ORIG="/www/require/modules/menuTree.js"
@@ -1354,6 +1399,12 @@ EVENT_PREFIX="rustdesk_"                  # webUI fires service "start_rustdesk_
 WARN_MSG=""
 
 [ -f /usr/sbin/helper.sh ] && . /usr/sbin/helper.sh
+
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort
+# ('type' also sees shell functions such as helper.sh's am_get_webui_page).
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
 
 Log()
 {
@@ -1598,7 +1649,7 @@ Unmount_WebUI()
 	fi
 
 	# also clear any md5-matching copy not referenced by the menu
-	if [ -f "$PAGE_SRC" ] && command -v am_get_webui_page >/dev/null 2>&1; then
+	if [ -f "$PAGE_SRC" ] && have am_get_webui_page; then
 		am_get_webui_page "$PAGE_SRC" 2>/dev/null
 		if [ -n "$am_webui_page" ] && [ "$am_webui_page" != "none" ] && \
 		   [ -f "$WEB_ROOT/$am_webui_page" ] && \
