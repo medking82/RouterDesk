@@ -1,11 +1,14 @@
 #!/bin/sh
-# RustDesk server auto-update (Entware/Merlin, arm64v8)
+# RustDesk server auto-update (Entware/Merlin).
+# Architecture comes from RD_ARCH in rustdesk.conf (default arm64v8).
 set -u
 DIR=/opt/rustdesk
 INIT=/opt/etc/init.d
 LOG=$DIR/update.log
-ASSET=rustdesk-server-linux-arm64v8.zip
-LOADER=/opt/lib/ld-linux-aarch64.so.1
+RD_ARCH=arm64v8
+[ -f "$DIR/rustdesk.conf" ] && . "$DIR/rustdesk.conf"
+ASSET=rustdesk-server-linux-${RD_ARCH}.zip
+LOADER=$(ls /opt/lib/ld-linux* 2>/dev/null | head -n 1)
 TMP=$DIR/.update
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }

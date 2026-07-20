@@ -1,11 +1,23 @@
 #!/bin/sh
+# RustDesk hbbr (relay server) - Entware init.d service.
+# Settings are sourced from /opt/rustdesk/rustdesk.conf (written by install.sh):
+#   ENFORCE_KEY=Y -> run with '-k _' so only clients presenting this server's
+#   public key may use the relay (anti open-relay). Needs id_ed25519 to exist.
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbr.pid
+CONF=$DIR/rustdesk.conf
+
+ENFORCE_KEY=Y
+[ -f "$CONF" ] && . "$CONF"
+
+ARGS=""
+[ "$ENFORCE_KEY" = "Y" ] && [ -f "$DIR/id_ed25519" ] && ARGS="-k _"
+
 case "$1" in
   start)
     [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbr already running"; exit 0; }
     cd "$DIR" || exit 1
-    nohup "$DIR/hbbr" >"$DIR/hbbr.log" 2>&1 &
+    nohup "$DIR/hbbr" $ARGS >"$DIR/hbbr.log" 2>&1 &
     echo $! > "$PIDF"; echo "hbbr started (pid $(cat $PIDF))" ;;
   stop)
     [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbr stopped" ;;
