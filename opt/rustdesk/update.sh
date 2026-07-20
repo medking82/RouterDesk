@@ -1,14 +1,21 @@
 #!/bin/sh
-# RustDesk server auto-update (Entware/Merlin, arm64v8)
+# RustDesk server auto-update (Entware/Merlin).
+# Architecture comes from RD_ARCH in rustdesk.conf (default arm64v8).
 set -u
 DIR=/opt/rustdesk
 INIT=/opt/etc/init.d
 LOG=$DIR/update.log
-ASSET=rustdesk-server-linux-arm64v8.zip
-LOADER=/opt/lib/ld-linux-aarch64.so.1
+RD_ARCH=arm64v8
+[ -f "$DIR/rustdesk.conf" ] && . "$DIR/rustdesk.conf"
+ASSET=rustdesk-server-linux-${RD_ARCH}.zip
+LOADER=$(ls /opt/lib/ld-linux* 2>/dev/null | head -n 1)
 TMP=$DIR/.update
 PATH=/opt/bin:/opt/sbin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+# Tool probe that survives firmware busybox ash built WITHOUT the 'command'
+# builtin (seen on Merlin 3006): 'command -v' first (short-circuits on normal
+# shells), then busybox 'which', then the 'type' builtin as last resort.
+have() { command -v "$1" >/dev/null 2>&1 || which "$1" >/dev/null 2>&1 || type "$1" >/dev/null 2>&1; }
 
 CUR=$(cat "$DIR/VERSION" 2>/dev/null || echo none)
 URL=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
@@ -28,7 +35,7 @@ unzip -oj "$TMP/rd.zip" -d "$TMP" >/dev/null 2>&1 || { log "ERR: unzip"; exit 1;
 chmod +x "$TMP/hbbs" "$TMP/hbbr" "$TMP/rustdesk-utils" 2>/dev/null
 
 if ! "$TMP/hbbs" --help >/dev/null 2>&1; then
-  [ -f "$LOADER" ] && command -v patchelf >/dev/null 2>&1 && \
+  [ -f "$LOADER" ] && have patchelf && \
     patchelf --set-interpreter "$LOADER" --set-rpath /opt/lib \
       "$TMP/hbbs" "$TMP/hbbr" "$TMP/rustdesk-utils" 2>/dev/null
   "$TMP/hbbs" --help >/dev/null 2>&1 || { log "ERR: new hbbs won't run"; exit 1; }

@@ -1,8 +1,14 @@
-# RustDesk Server on ASUS RT-BE92U (Asuswrt-Merlin) — Deployment Runbook
+# RustDesk Server on ASUSWRT-Merlin — Manual Deployment Runbook
 
-Target: RT-BE92U · BCM6765 quad-core **aarch64** · 1GB RAM · Merlin 3006.102.8
-Confirmed env: public IP ✅ · USB inserted ✅ · DDNS `home.hankee.com` ✅ · WAN reachable required ✅
-RustDesk server = **hbbs** (ID/rendezvous) + **hbbr** (relay). Latest OSS = 1.1.15.
+This is the step-by-step **manual** walkthrough of everything `install.sh`
+automates. You do not need it for a normal install — run the installer instead.
+Keep it for understanding the moving parts, debugging one of them, or porting
+the setup to other routers. Replace `ddns.example.com` with your own DDNS
+hostname throughout.
+
+Reference platform: ASUS RT-BE92U · BCM6765 quad-core **aarch64** · 1GB RAM · Merlin 3006.102.8
+Assumed: public IPv4 · USB drive for Entware · a DDNS name resolving directly to the router.
+RustDesk server = **hbbs** (ID/rendezvous) + **hbbr** (relay), OSS release (1.1.15 at the time of writing).
 
 > Server runs **ON the router itself**, so you do NOT create a "port forward / virtual
 > server" (that forwards to a LAN host). You open the router's **own INPUT firewall**.
@@ -14,7 +20,7 @@ RustDesk server = **hbbs** (ID/rendezvous) + **hbbr** (relay). Latest OSS = 1.1.
 
 - Administration → System → **Enable SSH** = `LAN only`, port 22.
 - Administration → System → **Enable JFFS custom scripts and configs** = `Yes`  ← REQUIRED for firewall-start / Entware boot scripts.
-- DDNS `home.hankee.com` must resolve **directly to your public IPv4** (a plain A record).
+- DDNS `ddns.example.com` must resolve **directly to your public IPv4** (a plain A record).
   If it sits behind Cloudflare proxy (orange cloud) or any HTTP-only CDN, RustDesk will
   NOT work — it uses raw TCP/UDP on 2111x, not HTTP. Set the record to DNS-only / grey cloud.
 
@@ -87,7 +93,7 @@ patchelf --set-interpreter /opt/lib/ld-linux-aarch64.so.1 --set-rpath /opt/lib h
 
 ```
 cd /opt/rustdesk
-./hbbs -r home.hankee.com:21117
+./hbbs -r ddns.example.com:21117
 ```
 It logs `Generating key pair` and starts listening. Press **Ctrl-C** to stop, then grab the public key:
 ```
@@ -124,7 +130,7 @@ Create `/opt/etc/init.d/S99hbbs`:
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbs.pid
 # -k _ restricts registration to clients presenting THIS server's key (anti open-relay)
-ARGS="-r home.hankee.com:21117 -k _"
+ARGS="-r ddns.example.com:21117 -k _"
 case "$1" in
   start)
     [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbs already running"; exit 0; }
@@ -177,8 +183,8 @@ service restart_firewall
 ## 6. Client configuration
 
 RustDesk app → Settings → Network → (unlock) → **ID/Relay Server**:
-- ID Server:    `home.hankee.com`
-- Relay Server: `home.hankee.com`
+- ID Server:    `ddns.example.com`
+- Relay Server: `ddns.example.com`
 - API Server:   *(leave blank — OSS)*
 - Key:          *(paste contents of `id_ed25519.pub` from step 3)*
 
@@ -191,7 +197,7 @@ Do this on every device (controller and controlled).
 
 From a device on **cellular / off your home network**:
 ```
-nc -vz home.hankee.com 21116        # TCP reachability; should say "open/succeeded"
+nc -vz ddns.example.com 21116        # TCP reachability; should say "open/succeeded"
 ```
 Then do a real RustDesk connect controller → controlled.
 On the router, watch logs live:

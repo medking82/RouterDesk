@@ -1,6 +1,11 @@
 # NEVER commit secrets or runtime state — these live only on the router / your backup
 id_ed25519
 id_ed25519.pub
+# local session notes (contain personal domain/IP/pubkey — never publish)
+NEXT.md
+HANDOFF.md
+PARITY-NOTES.md
+RESUME.md
 *.sqlite3
 *.sqlite3-*
 *.log

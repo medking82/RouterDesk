@@ -1,14 +1,40 @@
 #!/bin/sh
+# RustDesk hbbs (ID/rendezvous server) - Entware init.d service.
+# Settings are sourced from /opt/rustdesk/rustdesk.conf (written by install.sh):
+#   RELAY_HOST=<ddns>    relay host handed to clients (-r <host>:21117)
+#   ENFORCE_KEY=Y        -k _ : only clients presenting this server's key
+#                        may register (anti open-relay)
+#   ALWAYS_USE_RELAY=Y   exported to hbbs as an env var; tells clients to
+#                        skip hole-punching and go straight to the relay
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbs.pid
-# -r  : relay server advertised to clients (this box via DDNS)
-# -k _: only clients presenting THIS server's key may register (anti open-relay)
-ARGS="-r home.hankee.com:21117 -k _"
+CONF=$DIR/rustdesk.conf
+
+RELAY_HOST=
+ENFORCE_KEY=Y
+ALWAYS_USE_RELAY=N
+[ -f "$CONF" ] && . "$CONF"
+
+ARGS=""
+[ -n "$RELAY_HOST" ] && ARGS="-r $RELAY_HOST:21117"
+[ "$ENFORCE_KEY" = "Y" ] && ARGS="$ARGS -k _"
+
 case "$1" in
   start)
+    # any start (boot via rc.unslung, updater, watchdog, manual) means "should
+    # run" -> clear the intentional-stop marker so the cron watchdog guards us
+    rm -f "$DIR/.stopped"
+    [ -f "$CONF" ] || echo "WARN: $CONF missing - starting with defaults (NO relay host; run install.sh)"
     [ -f "$PIDF" ] && kill -0 "$(cat $PIDF)" 2>/dev/null && { echo "hbbs already running"; exit 0; }
     cd "$DIR" || exit 1
-    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 &
+    if [ "$ALWAYS_USE_RELAY" = "Y" ]; then
+      export ALWAYS_USE_RELAY
+    else
+      unset ALWAYS_USE_RELAY
+    fi
+    # 9>&- : never let the daemon inherit the control script's flock fd,
+    # or the lock stays held for the daemon's whole lifetime
+    nohup "$DIR/hbbs" $ARGS >"$DIR/hbbs.log" 2>&1 9>&- &
     echo $! > "$PIDF"; echo "hbbs started (pid $(cat $PIDF))" ;;
   stop)
     [ -f "$PIDF" ] && kill "$(cat $PIDF)" 2>/dev/null; rm -f "$PIDF"; echo "hbbs stopped" ;;
