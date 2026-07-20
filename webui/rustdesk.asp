@@ -69,6 +69,7 @@ function RefreshData(){
 	FireEvent('rustdesk_refresh');
 	setTimeout(GetStatusFile, 2000);
 	setTimeout(GetLogFile, 2500);
+	setTimeout(GetLogFile, 5000); /* second poll: see RefreshLogs() for why */
 }
 
 function FireEvent(evt){
@@ -205,7 +206,13 @@ function CopyPubkey(){
 
 function RefreshLogs(){
 	FireEvent('rustdesk_refresh');
+	/* double-poll: the backend regen is async (action_wait="") and its
+	   completion time varies with router load, so a single fixed delay
+	   sometimes fires before the file is rewritten and silently re-shows
+	   stale content (looks like "nothing happened"). A second poll a
+	   couple seconds later reliably catches the fresh file either way. */
 	setTimeout(GetLogFile, 2000);
+	setTimeout(GetLogFile, 4500);
 }
 </script>
 </head>
