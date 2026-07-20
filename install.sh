@@ -270,7 +270,18 @@ ENFORCE_KEY=$ENFORCE_KEY
 ENABLE_IPV6=$ENABLE_IPV6
 ALWAYS_USE_RELAY=$ALWAYS_USE_RELAY
 RD_ARCH=$ARCH_TAG
+# --- Optional hbbr relay bandwidth tuning (advanced; normally leave unset).
+# Set a value + 'rustdesk restart' to override the upstream defaults:
+#   SINGLE_BANDWIDTH    per-connection cap, Mb/s        (upstream default 128)
+#   TOTAL_BANDWIDTH     whole-relay cap, Mb/s           (upstream default 1024)
+#   LIMIT_SPEED         throttle for downgraded conns   (upstream default 32)
+#   DOWNGRADE_THRESHOLD downgrade trigger ratio         (upstream default 0.66)
 EOF
+  # preserve any tuning values the user set in the previous conf (re-run safety)
+  for RD_K in SINGLE_BANDWIDTH TOTAL_BANDWIDTH LIMIT_SPEED DOWNGRADE_THRESHOLD; do
+    RD_V=$(get_conf "$RD_K")
+    [ -n "$RD_V" ] && printf '%s=%s\n' "$RD_K" "$RD_V" >> "$DIR/rustdesk.conf.tmp"
+  done
   mv "$DIR/rustdesk.conf.tmp" "$DIR/rustdesk.conf"
   say "Wrote $DIR/rustdesk.conf"
 }
@@ -559,6 +570,13 @@ CONF=$DIR/rustdesk.conf
 
 ENFORCE_KEY=Y
 [ -f "$CONF" ] && . "$CONF"
+
+# Optional hbbr bandwidth tuning from rustdesk.conf - exported only when set,
+# otherwise hbbr uses its upstream defaults (128/1024/32 Mb/s, 0.66).
+[ -n "${SINGLE_BANDWIDTH:-}" ] && export SINGLE_BANDWIDTH
+[ -n "${TOTAL_BANDWIDTH:-}" ] && export TOTAL_BANDWIDTH
+[ -n "${LIMIT_SPEED:-}" ] && export LIMIT_SPEED
+[ -n "${DOWNGRADE_THRESHOLD:-}" ] && export DOWNGRADE_THRESHOLD
 
 ARGS=""
 [ "$ENFORCE_KEY" = "Y" ] && [ -f "$DIR/id_ed25519" ] && ARGS="-k _"
@@ -1551,13 +1569,31 @@ Bind_Mount_MenuTree()
 
 Ensure_Addons_Icon_CSS()
 {
-	# Same rule scMerlin writes; harmless if the shared icon png is absent
-	# (menu entry still renders, just without an icon).
+	# The left menu paints each section's 36x36 .menu_Icon box via a CSS class
+	# named after the section's menuTree "index" - ours is "menu_Addons".
+	# Same mechanism as scMerlin: append a .menu_Addons background rule to an
+	# editable copy of index_style.css and bind-mount it over the stock file.
+	# scMerlin points its rule at the addons.png it downloads into shared-jy;
+	# we ship no shared-jy, so our rule carries a self-contained inline SVG
+	# (puzzle piece, stock pale-cyan icon palette, same background-size
+	# pattern as the stock .menu_OpenNAT svg rule). The marker comment keeps
+	# the injection idempotent across remounts.
+	iconMark="rustdesk-webui-icon"
+	iconRule='.menu_Addons { background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2036%2036%22%3E%3Cpath%20fill=%22%237CE3FF%22%20d=%22M8.5%2010h3.3a4.2%204.2%200%201%201%208.4%200h3.3a2.5%202.5%200%200%201%202.5%202.5v3.3a4.2%204.2%200%201%201%200%208.4v3.3a2.5%202.5%200%200%201-2.5%202.5H8.5a2.5%202.5%200%200%201-2.5-2.5V23.2a3.2%203.2%200%201%200%200-6.4V12.5a2.5%202.5%200%200%201%202.5-2.5z%22/%3E%3C/svg%3E"); background-size: 100%; background-repeat: no-repeat; } /* rustdesk-webui-icon */'
 	if [ ! -f /tmp/index_style.css ]; then
 		cp -fp /www/index_style.css /tmp/ 2>/dev/null || return 0
 	fi
-	if ! grep -qF '.menu_Addons { background:' /tmp/index_style.css; then
-		echo ".menu_Addons { background: url(ext/shared-jy/addons.png); }" >> /tmp/index_style.css
+	sed -i "/$iconMark/d" /tmp/index_style.css
+	if [ -f "$WEB_ROOT/shared-jy/addons.png" ] && \
+	   grep -qF '.menu_Addons { background:' /tmp/index_style.css
+	then
+		# another addon's rule resolves to a real shared-jy icon - keep theirs
+		:
+	else
+		# drop stale rules aimed at the absent shared-jy png (including the
+		# one earlier versions of this addon wrote), then append ours
+		sed -i '/^\.menu_Addons { background:/d' /tmp/index_style.css
+		printf '%s\n' "$iconRule" >> /tmp/index_style.css
 	fi
 	umount /www/index_style.css 2>/dev/null
 	mount -o bind /tmp/index_style.css /www/index_style.css
@@ -2178,11 +2214,14 @@ function RefreshLogs(){
 <tr>
 <th>Actions</th>
 <td>
+<div>
 <input type="button" class="button_gen" id="btnStart" onclick="SrvAction('startsrv');" value="Start">
 <input type="button" class="button_gen" id="btnStop" onclick="SrvAction('stopsrv');" value="Stop">
 <input type="button" class="button_gen" id="btnRestart" onclick="SrvAction('restartsrv');" value="Restart">
-&nbsp;&nbsp;&nbsp;
+</div>
+<div style="margin-top:8px;">
 <input type="button" class="button_gen" id="btnUpdate" onclick="DoUpdate();" value="Update now">
+</div>
 </td>
 </tr>
 </table>

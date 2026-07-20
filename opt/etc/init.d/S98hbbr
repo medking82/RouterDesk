@@ -10,6 +10,13 @@ CONF=$DIR/rustdesk.conf
 ENFORCE_KEY=Y
 [ -f "$CONF" ] && . "$CONF"
 
+# Optional hbbr bandwidth tuning from rustdesk.conf - exported only when set,
+# otherwise hbbr uses its upstream defaults (128/1024/32 Mb/s, 0.66).
+[ -n "${SINGLE_BANDWIDTH:-}" ] && export SINGLE_BANDWIDTH
+[ -n "${TOTAL_BANDWIDTH:-}" ] && export TOTAL_BANDWIDTH
+[ -n "${LIMIT_SPEED:-}" ] && export LIMIT_SPEED
+[ -n "${DOWNGRADE_THRESHOLD:-}" ] && export DOWNGRADE_THRESHOLD
+
 ARGS=""
 [ "$ENFORCE_KEY" = "Y" ] && [ -f "$DIR/id_ed25519" ] && ARGS="-k _"
 

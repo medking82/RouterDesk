@@ -274,11 +274,14 @@ function RefreshLogs(){
 <tr>
 <th>Actions</th>
 <td>
+<div>
 <input type="button" class="button_gen" id="btnStart" onclick="SrvAction('startsrv');" value="Start">
 <input type="button" class="button_gen" id="btnStop" onclick="SrvAction('stopsrv');" value="Stop">
 <input type="button" class="button_gen" id="btnRestart" onclick="SrvAction('restartsrv');" value="Restart">
-&nbsp;&nbsp;&nbsp;
+</div>
+<div style="margin-top:8px;">
 <input type="button" class="button_gen" id="btnUpdate" onclick="DoUpdate();" value="Update now">
+</div>
 </td>
 </tr>
 </table>
