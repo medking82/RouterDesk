@@ -1,4 +1,4 @@
-# RustDesk Server on Your ASUS Router
+# RouterDesk
 
 Self-hosted [RustDesk](https://rustdesk.com) ID/relay server (`hbbs` + `hbbr`)
 running **on a stock ASUSWRT-Merlin router** - no PC, NAS, VPS or Docker needed.
@@ -11,6 +11,13 @@ not port-forwards to yet another machine that has to stay awake behind it.
 
 Verified platform: ASUS RT-BE92U (aarch64, ASUSWRT-Merlin 3006.102.x). Any
 Merlin router with Entware and a supported CPU should work - see Requirements.
+
+Why self-host instead of TeamViewer or AnyDesk? Both are closed-source, so you
+can't audit what happens to your session data, and their commercial-use
+licensing has caught more than one user off guard - by default every
+connection also routes through their infrastructure. RouterDesk flips that:
+open-source top to bottom, self-hosted on hardware you already own, no
+account, no subscription, no third party in the data path.
 
 ## Features
 
@@ -70,7 +77,7 @@ Merlin router with Entware and a supported CPU should work - see Requirements.
 SSH into the router as the admin user and run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/medking82/rustdesk-router-be92u/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/medking82/RouterDesk/main/install.sh | sh
 ```
 
 The installer prompts interactively (it reads from `/dev/tty`, so prompts work
@@ -89,7 +96,7 @@ For non-interactive runs, pre-seed the answers via environment variables:
 | `RD_LOWRAM_OK`  | `Y` - proceed on a <512 MB router without asking     | unset (prompts)               |
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/medking82/rustdesk-router-be92u/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/medking82/RouterDesk/main/install.sh \
   | RD_RELAY_HOST=ddns.example.com RD_ENFORCE_KEY=Y RD_ENABLE_IPV6=N RD_WEBUI=Y sh
 ```
 
@@ -102,8 +109,8 @@ are refreshed, key/DB/conf are preserved.
 embedded payload), so only the one script needs to reach the router:
 
 ```sh
-git clone https://github.com/medking82/rustdesk-router-be92u.git
-scp rustdesk-router-be92u/install.sh admin@192.168.50.1:/tmp/
+git clone https://github.com/medking82/RouterDesk.git
+scp RouterDesk/install.sh admin@192.168.50.1:/tmp/
 ssh admin@192.168.50.1
 sh /tmp/install.sh
 ```
