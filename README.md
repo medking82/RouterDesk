@@ -12,6 +12,19 @@ not port-forwards to yet another machine that has to stay awake behind it.
 Verified platform: ASUS RT-BE92U (aarch64, ASUSWRT-Merlin 3006.102.x). Any
 Merlin router with Entware and a supported CPU should work - see Requirements.
 
+## Project status
+
+The default branch was live-verified on an RT-BE92U on 2026-07-20 and contains the
+installer, service wrappers, firewall integration, watchdog, updater/rollback path, SSH
+management UI, and native Merlin web page described below. This public repository contains
+generic installation code only; personal hostnames, keys, peer databases, and the live
+router snapshot are deliberately kept outside it.
+
+RouterDesk tracks the current upstream RustDesk Server release at install/update time
+instead of pinning a README version. Support claims beyond the verified RT-BE92U platform
+remain best-effort and should be tested on the target router before relying on unattended
+updates.
+
 Why self-host instead of TeamViewer or AnyDesk? Both are closed-source, so you
 can't audit what happens to your session data, and their commercial-use
 licensing has caught more than one user off guard - by default every
