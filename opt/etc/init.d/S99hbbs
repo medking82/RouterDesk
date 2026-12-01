@@ -6,6 +6,7 @@
 #                        may register (anti open-relay)
 #   ALWAYS_USE_RELAY=Y   exported to hbbs as an env var; tells clients to
 #                        skip hole-punching and go straight to the relay
+umask 022
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbs.pid
 CONF=$DIR/rustdesk.conf

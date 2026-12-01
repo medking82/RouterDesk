@@ -3,6 +3,7 @@
 # Settings are sourced from /opt/rustdesk/rustdesk.conf (written by install.sh):
 #   ENFORCE_KEY=Y -> run with '-k _' so only clients presenting this server's
 #   public key may use the relay (anti open-relay). Needs id_ed25519 to exist.
+umask 022
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbr.pid
 CONF=$DIR/rustdesk.conf

@@ -2,6 +2,7 @@
 # RustDesk server auto-update (Entware/Merlin).
 # Architecture comes from RD_ARCH in rustdesk.conf (default arm64v8).
 set -u
+umask 022
 DIR=/opt/rustdesk
 INIT=/opt/etc/init.d
 LOG=$DIR/update.log

@@ -20,6 +20,9 @@
 #  and scripts are refreshed.
 # =============================================================================
 
+# Merlin's default umask is 000; keep created files out of world-write.
+umask 022
+
 DIR=/opt/rustdesk
 INITD=/opt/etc/init.d
 BINDIR=/opt/bin
@@ -289,6 +292,7 @@ EOF
 generate_key() {
   if [ -f "$DIR/id_ed25519" ]; then
     say "Existing server key found - keeping it (your clients stay valid)."
+    chmod 600 "$DIR/id_ed25519"
     return 0
   fi
   say "Generating server key pair (short first hbbs run)..."
@@ -303,6 +307,7 @@ generate_key() {
   kill "$KPID" 2>/dev/null
   wait "$KPID" 2>/dev/null
   [ -f "$DIR/id_ed25519" ] || die "key generation failed - see $DIR/hbbs.log"
+  chmod 600 "$DIR/id_ed25519"
   say "Server key generated."
 }
 
@@ -564,6 +569,7 @@ cat <<'RD_PAYLOAD_EOF'
 # Settings are sourced from /opt/rustdesk/rustdesk.conf (written by install.sh):
 #   ENFORCE_KEY=Y -> run with '-k _' so only clients presenting this server's
 #   public key may use the relay (anti open-relay). Needs id_ed25519 to exist.
+umask 022
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbr.pid
 CONF=$DIR/rustdesk.conf
@@ -607,6 +613,7 @@ cat <<'RD_PAYLOAD_EOF'
 #                        may register (anti open-relay)
 #   ALWAYS_USE_RELAY=Y   exported to hbbs as an env var; tells clients to
 #                        skip hole-punching and go straight to the relay
+umask 022
 DIR=/opt/rustdesk
 PIDF=$DIR/hbbs.pid
 CONF=$DIR/rustdesk.conf
@@ -651,6 +658,7 @@ cat <<'RD_PAYLOAD_EOF'
 # RustDesk server auto-update (Entware/Merlin).
 # Architecture comes from RD_ARCH in rustdesk.conf (default arm64v8).
 set -u
+umask 022
 DIR=/opt/rustdesk
 INIT=/opt/etc/init.d
 LOG=$DIR/update.log
